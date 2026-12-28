@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Quy Nhon - A Journey to Remember</title>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400&family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
 <style>
@@ -112,10 +114,18 @@ video{width:100%;max-height:70svh;background:#000}#end h2{margin-bottom:24px}
 @media(prefers-reduced-motion:reduce){#scene>.ph img,#card.go{animation:none}}
 .portal.day7.right span{left:58px}.portal.day7.left span{right:58px}
 @media(max-width:600px){#m-sg span{right:auto;left:8px;top:30px}.note figure{max-width:220px}.note figure .ph{height:26svh}.note h3{font-size:2rem}.note p{font-size:1.3rem}.paper.slide{padding-bottom:110px}}
+
+/* Show whole photos, with a blurred copy filling the space around them */
+.ph:before{content:"";position:absolute;inset:0;background:var(--bg) center/cover no-repeat}
+.ph.none:before{display:none}
+.ph img{position:relative;object-fit:contain}
+#scene>.ph img{animation:none}
+#fs{position:fixed;right:14px;top:calc(68px + env(safe-area-inset-top));z-index:9}
 </style>
 </head>
 <body>
 <button id="music" class="ic" aria-pressed="false" aria-label="Play music" title="Play music"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg></button>
+<button id="fs" class="ic" aria-label="Full screen" title="Full screen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
 <header id="hero">
   <div id="globe" role="img" aria-label="Globe marking Ho Chi Minh City and Quy Nhon"></div>
   <button class="mark" id="m-sg" aria-label="Ho Chi Minh City"><span>Ho Chi Minh City</span></button>
@@ -179,20 +189,20 @@ function photo(url, id, alt, eager){
   const missing = () => { b.className='ph none'; b.textContent=alt.split(' ').map(w=>w[0]).join('').slice(0,2); b.setAttribute('aria-label',alt); b.onclick=null; };
   if(!url){ missing(); return b; }
   const i = el('img'); i.alt=alt; i.loading=eager?'eager':'lazy'; i.decoding='async';
-  i.onerror=missing; i.onload=()=>i.classList.add('in'); i.src=sized(url, Math.min(2000, Math.round(innerWidth*Math.min(devicePixelRatio,2))));
+  i.onerror=missing; i.onload=()=>{ i.classList.add('in'); b.style.setProperty('--bg',`url("${url.replace('/image/upload/','/image/upload/c_limit,w_200/e_blur:600/e_brightness:-35/f_auto,q_auto/')}")`); }; i.src=sized(url, Math.min(2000, Math.round(innerWidth*Math.min(devicePixelRatio,2))));
   b.append(i); b.setAttribute('aria-label','View full photo: '+alt);
   b.onclick=()=>{ $('#box img').src=sized(url,2400); $('#box img').alt=alt; $('#box').showModal(); };
   return b;
 }
 const screenFill=(b,u)=>{ const i=b.querySelector('img'); if(!i||!u.includes('/image/upload/')) return b;
   const d=Math.min(devicePixelRatio,2), k=Math.min(1,2200/Math.max(innerWidth*d,innerHeight*d))*d;
-  i.src=u.replace('/image/upload/',`/image/upload/f_auto,q_auto,c_fill,g_auto,w_${Math.round(innerWidth*k)},h_${Math.round(innerHeight*k)}/`); return b; };
+  i.src=u.replace('/image/upload/',`/image/upload/f_auto,q_auto,c_limit,w_${Math.round(innerWidth*k)},h_${Math.round(innerHeight*k)}/`); return b; };
 const P = MEDIA.photos, add=(parent,id,alt)=>$(parent).append(photo(P[id],id,alt));
 
 /* ===== Infinite zoom world: every memory holds the next one inside it ===== */
 const nodes=[{id:'quynhon',url:P.quynhon||MEDIA.days[0][1][1][2],text:'Quy Nhon',day:-1,kids:[]}];
 MEDIA.days.forEach(([title,list],d)=>list.forEach(([id,text,url],n)=>nodes.push({id,url,text,day:d,first:!n,kids:[]})));
-/* Where the point of light sits on each photo: [x, y] as fractions of the screen. Override by photo id, e.g. "d1-waiting":[.72,.55] */
+/* Where the point of light sits on each photo: [x, y] as fractions of the photo itself. Override by photo id, e.g. "d1-waiting":[.72,.55] */
 const FOCUS={};
 const spots=[[.72,.42],[.28,.38],[.66,.6],[.34,.22],[.76,.28],[.24,.58]];
 const starts=nodes.map((n,i)=>n.first?i:0).filter(Boolean);
@@ -218,8 +228,27 @@ function graph(){
   g.prepend(look); return g;
 }
 let lastDay=-1, cur=0, stack=[], cam2={k:1,x:0,y:0}, tween=null, W=innerWidth, H=innerHeight;
-const pic=n=>cache[n.id]||(cache[n.id]=(()=>{ const b=screenFill(photo(n.url,n.id,n.text),n.url); b.onclick=null; b.tabIndex=-1; return b; })());
+const pic=n=>cache[n.id]||(cache[n.id]=(()=>{ const b=screenFill(photo(n.url,n.id,n.text),n.url); b.onclick=null; b.tabIndex=-1;
+  const i=b.querySelector('img'); if(i) i.addEventListener('load',()=>{ n.ar=i.naturalWidth/i.naturalHeight; fitAll(); sync(); });
+  return b; })());
+/* Keep every point of light inside its photo, whatever the photo and screen shapes are */
+function fitAll(){
+  nodes.forEach((n,i)=>{
+    if(!i || !n.ar || !n.kids.length) return;
+    const [x,y]=FOCUS[n.id]||spots[i%spots.length], q=n.ar/(W/H), r=n.kids[0].r;
+    r[0]=(.5+(x-.5)*Math.min(1,q))*(1-r[2]); r[1]=(.5+(y-.5)*Math.min(1,1/q))*(1-r[2]);
+  });
+}
+function sync(){
+  scene.querySelectorAll('.bloom,.portal').forEach(d=>{
+    const [u,v,w]=d.r, fx=u/(1-w), fy=v/(1-w);
+    if(d.classList.contains('bloom')){ d.style.left=u*100+'%'; d.style.top=v*100+'%'; d.at=`${fx*100}% ${fy*100}%`; }
+    else { d.style.left=fx*100+'%'; d.style.top=fy*100+'%'; }
+  });
+  paint();
+}
 function render(){
+  fitAll();
   const n=nodes[cur]; scene.replaceChildren(cur?pic(n):graph());
   n.kids.forEach(k=>{
     const t=nodes[k.to], e=el('button','portal'), b=el('div','bloom'), [u,v,w]=k.r, fx=u/(1-w), fy=v/(1-w);
@@ -349,6 +378,8 @@ addEventListener('keydown',e=>{ if(world.hidden||!$('#stage').hidden||$('#box').
 addEventListener('resize',()=>{ if(world.hidden) return; const was=W<H, sx=innerWidth/W, sy=innerHeight/H; W=innerWidth; H=innerHeight;
   if(was!==(W<H)){ Object.keys(cache).forEach(k=>delete cache[k]); layout(); jump(cur); } else { cam2.x*=sx; cam2.y*=sy; paint(); } });
 
+addEventListener('resize',()=>{ if(!world.hidden){ fitAll(); sync(); } });
+
 $('#sg-photo').append(photo(P.saigon || MEDIA.days[0][1][0][2],'saigon','Waiting in Saigon'));
 
 [["Quỳnh","quynh","Thank you for the two bottles of Vietnamese rice wine, and for taking a day off to spend time with us."],
@@ -373,6 +404,13 @@ letter.forEach((t,i)=>{
   if(i<3){ const w=el('div','big fade'); w.append(photo(P['chang'+(i+1)],'chang'+(i+1),'Us together')); $('#chang').append(w); }
 });
 ['final1','final2','final3'].forEach(id=>add('#pair',id,'Us together'));
+
+/* Full screen */
+const fsb=$('#fs'), root=document.documentElement, enter=root.requestFullscreen||root.webkitRequestFullscreen, exit=document.exitFullscreen||document.webkitExitFullscreen;
+if(enter){
+  fsb.hidden=false;
+  fsb.onclick=()=>(document.fullscreenElement||document.webkitFullscreenElement)?exit.call(document):enter.call(root);
+}
 
 /* Music and video */
 const song=new Audio(); song.loop=true; song.preload='auto'; if(MEDIA.music) song.src=MEDIA.music;
